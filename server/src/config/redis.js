@@ -2,26 +2,57 @@ import Redis from 'ioredis';
 import { env } from './env.js';
 
 // Normalize Upstash URLs (force rediss://)
-const normalizedURL = env.REDIS_URL.includes('upstash.io') 
-  ? env.REDIS_URL.replace('redis://', 'rediss://') 
+const normalizedURL = env.REDIS_URL.includes('upstash.io')
+  ? env.REDIS_URL.replace('redis://', 'rediss://')
   : env.REDIS_URL;
 
-const isTLS = normalizedURL.startsWith('rediss://') || env.NODE_ENV === 'production';
+const isTLS =
+  normalizedURL.startsWith('rediss://') ||
+  env.NODE_ENV === 'production';
 
 const getRedisOptions = () => ({
-  maxRetriesPerRequest: null, // Required for BullMQ
+  maxRetriesPerRequest: null,
   enableReadyCheck: false,
-  // family: 0 often helps with Node > 17 DNS resolution issues on Render
-  family: 0, 
-  tls: isTLS ? { rejectUnauthorized: false } : undefined,
+  family: 0,
+
+  // TLS for Upstash
+  tls: isTLS ? {} : undefined,
+
+  // Prevent aggressive connection attempts
+  lazyConnect: true,
+
+  // Keep connection alive (safe, no billing impact)
+  keepAlive: 30000,
+
   retryStrategy(times) {
-    const delay = Math.min(times * 50, 2000);
-    return delay;
+    return Math.min(times * 50, 2000);
   },
 });
 
-// Main Redis client for caching / pub-sub
+// Main Redis client
 export const redis = new Redis(normalizedURL, getRedisOptions());
 
-// Separate Redis connection for BullMQ
+// BullMQ Redis client
 export const bullmqRedis = new Redis(normalizedURL, getRedisOptions());
+
+// 🔥 Explicitly connect (IMPORTANT because of lazyConnect)
+export const connectRedis = async () => {
+  try {
+    await redis.connect();
+    await bullmqRedis.connect();
+
+    console.log('✅ Redis connected');
+  } catch (err) {
+    console.error('❌ Redis connection failed:', err);
+  }
+};
+
+// 🔍 Event logging (helps debugging)
+redis.on('ready', () => console.log('🚀 Redis ready'));
+redis.on('error', (err) => console.error('❌ Redis error:', err));
+redis.on('close', () => console.log('⚠️ Redis closed'));
+redis.on('reconnecting', () => console.log('🔄 Redis reconnecting'));
+
+bullmqRedis.on('error', (err) =>
+  console.error('❌ BullMQ Redis error:', err)
+);
