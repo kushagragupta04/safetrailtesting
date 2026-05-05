@@ -3,11 +3,11 @@ import { env } from './env.js';
 
 const { Pool } = pg;
 
-const isLocal = env.DATABASE_URL.includes('localhost') || env.DATABASE_URL.includes('127.0.0.1');
-
 const pool = new Pool({
   connectionString: env.DATABASE_URL,
-  ssl: isLocal ? false : { rejectUnauthorized: false },
+  ssl: env.NODE_ENV === 'production' || env.DATABASE_URL.includes('supabase.com') 
+    ? { rejectUnauthorized: false } 
+    : false,
   max: 20,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000,
@@ -20,7 +20,8 @@ pool.on('connect', () => {
 });
 
 pool.on('error', (err) => {
-  console.error('❌ PostgreSQL pool error:', err.message);
+  console.error('❌ Unexpected PostgreSQL client error:', err);
+  process.exit(-1);
 });
 
 export const db = pool;
